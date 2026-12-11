@@ -28,6 +28,9 @@ TAP_DEPLACEMENT_MAX = 0.03  # fraction de la surface
 # Un compositeur qui relève les boutons une fois par image (CyberRealm) ne voit
 # pas un clic relâché aussitôt enfoncé.
 TAP_APPUI = 0.05  # secondes
+# Tap-glisser : reposer le doigt aussitôt, près du tap, maintient le clic.
+GLISSER_DELAI_MAX = 0.3  # secondes
+GLISSER_DISTANCE_MAX = 0.1  # fraction de la surface
 BOUTONS = {1: e.BTN_LEFT, 2: e.BTN_RIGHT, 3: e.BTN_MIDDLE}
 # Zones : (gauche, haut, droite, bas), en fractions de l'écran.
 PLEIN_ECRAN = (0.0, 0.0, 1.0, 1.0)
@@ -210,6 +213,8 @@ class Traducteur:
         self.principal = None  # slot du doigt qui pilote le curseur
         self.nouveau_contact = False
         self.bouton_enfonce = None
+        self.dernier_tap = None  # (instant, position) du dernier tap à un doigt
+        self.glisser = False  # clic maintenu par un tap-glisser
         self._oublier_geste()
 
     def _oublier_geste(self):
@@ -287,8 +292,10 @@ class Traducteur:
             if e.ABS_MT_POSITION_X in pos and e.ABS_MT_POSITION_Y in pos:
                 x = self._normaliser(pos[e.ABS_MT_POSITION_X], self.info_x)
                 y = self._normaliser(pos[e.ABS_MT_POSITION_Y], self.info_y)
+                debut_glisser = False
                 if self.origine is None:
                     self.origine = (x, y)
+                    debut_glisser = self._suit_un_tap(x, y)
                 elif max(abs(x - self.origine[0]), abs(y - self.origine[1])) > TAP_DEPLACEMENT_MAX:
                     self.tap_possible = False
                 gauche, haut, droite, bas = self.zone
@@ -298,14 +305,39 @@ class Traducteur:
                     self.nouveau_contact,
                 )
                 self.nouveau_contact = False
+                if debut_glisser:  # après le déplacement : on clique au bon endroit
+                    self.glisser = True
+                    self._bouton(e.BTN_LEFT, 1)
 
         if not self.doigts and self.debut is not None:
-            if self.tap and self.tap_possible and maintenant - self.debut <= TAP_DUREE_MAX:
-                code = BOUTONS[min(self.max_doigts, 3)]
-                self._bouton(code, 1)
-                time.sleep(TAP_APPUI)
-                self._bouton(code, 0)
+            self._fin_de_geste(maintenant)
             self._oublier_geste()
+
+    def _suit_un_tap(self, x, y):
+        """Vrai si ce contact commence juste après un tap, au même endroit."""
+        if self.dernier_tap is None:
+            return False
+        instant, (tx, ty) = self.dernier_tap
+        return (
+            self.debut - instant <= GLISSER_DELAI_MAX
+            and max(abs(x - tx), abs(y - ty)) <= GLISSER_DISTANCE_MAX
+        )
+
+    def _fin_de_geste(self, maintenant):
+        self.dernier_tap = None
+        if self.glisser:
+            # Sans déplacement, c'est le second clic d'un double-tap.
+            if maintenant - self.debut < TAP_APPUI:
+                time.sleep(TAP_APPUI)
+            self._bouton(e.BTN_LEFT, 0)
+            self.glisser = False
+        elif self.tap and self.tap_possible and maintenant - self.debut <= TAP_DUREE_MAX:
+            code = BOUTONS[min(self.max_doigts, 3)]
+            self._bouton(code, 1)
+            time.sleep(TAP_APPUI)
+            self._bouton(code, 0)
+            if code == e.BTN_LEFT and self.origine is not None:
+                self.dernier_tap = (maintenant, self.origine)
 
 
 def main():

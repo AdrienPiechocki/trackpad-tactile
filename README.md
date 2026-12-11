@@ -55,6 +55,7 @@ zone est enregistrée à part (dans le dossier de `root`).
 |---|---|
 | Poser / glisser un doigt | Place / déplace le curseur |
 | Tap à 1, 2, 3 doigts | Clic gauche, droit, milieu |
+| Tap, puis reposer aussitôt le doigt et glisser | Clic gauche maintenu jusqu'au lever du doigt |
 | Appui physique à 1, 2, 3 doigts | Idem, maintenu (permet le glisser-déposer) |
 
 Le défilement à deux doigts n'est pas géré.

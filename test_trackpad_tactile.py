@@ -95,6 +95,32 @@ class TestTraducteur(unittest.TestCase):
         # Pendant l'attente, le bouton est enfoncé et pas encore relâché.
         self.assertEqual(appuis, [[(e.BTN_LEFT, 1)]])
 
+    def test_tap_puis_glisser_maintient_le_clic(self):
+        self.poser(0, 500, 500)
+        self.lever(0.1)
+        self.s.ev.clear()
+        self.poser(0.2, 510, 500)
+        self.trame(0.6, (e.EV_ABS, e.ABS_MT_POSITION_X, 900))
+        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1)])
+        self.lever(1)
+        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)])
+
+    def test_double_tap_deux_clics(self):
+        self.poser(0, 500, 500)
+        self.lever(0.1)
+        self.poser(0.2, 500, 500)
+        self.lever(0.3)
+        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)] * 2)
+
+    def test_pas_de_glisser_si_trop_tard_ou_trop_loin(self):
+        for quand, x in ((1, 500), (0.2, 900)):
+            self.setUp()
+            self.poser(0, 500, 500)
+            self.lever(0.1)
+            self.s.ev.clear()
+            self.poser(quand, x, 500)
+            self.assertEqual(self.s.boutons(), [])
+
     def test_tap_deux_doigts_clic_droit(self):
         self.poser(0, 500, 500)
         self.poser(0.01, 700, 500, slot=1)
