@@ -82,61 +82,50 @@ class TestTraducteur(unittest.TestCase):
         self.assertEqual(self.s.dernier(e.ABS_X), MINI)
         self.assertEqual(self.s.dernier(e.ABS_Y), MAXI)
 
-    def test_tap_clic_gauche(self):
+    def test_clic_des_le_contact(self):
         self.poser(0, 500, 500)
+        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1)])
         self.lever(0.1)
         self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)])
 
-    def test_tap_maintient_le_bouton(self):
-        self.poser(0, 500, 500)
-        appuis = []
-        with mock.patch("time.sleep", lambda _: appuis.append(self.s.boutons())):
-            self.lever(0.1)
-        # Pendant l'attente, le bouton est enfoncé et pas encore relâché.
-        self.assertEqual(appuis, [[(e.BTN_LEFT, 1)]])
-
-    def test_tap_puis_glisser_maintient_le_clic(self):
-        self.poser(0, 500, 500)
-        self.lever(0.1)
-        self.s.ev.clear()
-        self.poser(0.2, 510, 500)
-        self.trame(0.6, (e.EV_ABS, e.ABS_MT_POSITION_X, 900))
+    def test_glisser_maintient_le_clic(self):
+        self.poser(0, 100, 100)
+        self.trame(0.5, (e.EV_ABS, e.ABS_MT_POSITION_X, 900))
         self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1)])
         self.lever(1)
         self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)])
 
-    def test_double_tap_deux_clics(self):
+    def test_contact_bref_maintient_le_bouton(self):
         self.poser(0, 500, 500)
-        self.lever(0.1)
-        self.poser(0.2, 500, 500)
-        self.lever(0.3)
-        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)] * 2)
-
-    def test_pas_de_glisser_si_trop_tard_ou_trop_loin(self):
-        for quand, x in ((1, 500), (0.2, 900)):
-            self.setUp()
-            self.poser(0, 500, 500)
-            self.lever(0.1)
-            self.s.ev.clear()
-            self.poser(quand, x, 500)
-            self.assertEqual(self.s.boutons(), [])
+        attentes = []
+        with mock.patch("time.sleep", lambda _: attentes.append(self.s.boutons())):
+            self.lever(0.01)
+        self.assertEqual(attentes, [[(e.BTN_LEFT, 1)]])
 
     def test_tap_deux_doigts_clic_droit(self):
         self.poser(0, 500, 500)
         self.poser(0.01, 700, 500, slot=1)
         self.lever(0.08, slot=0)
         self.lever(0.09, slot=1)
-        self.assertEqual(self.s.boutons(), [(e.BTN_RIGHT, 1), (e.BTN_RIGHT, 0)])
+        self.assertEqual(
+            self.s.boutons(),
+            [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0), (e.BTN_RIGHT, 1), (e.BTN_RIGHT, 0)],
+        )
 
-    def test_appui_long_ou_glisse_sans_clic(self):
+    def test_sans_tap_toucher_ne_clique_pas(self):
+        self.t.tap = False
         self.poser(0, 500, 500)
-        self.lever(1)
-        self.poser(2, 100, 100)
-        self.trame(2.05, (e.EV_ABS, e.ABS_MT_POSITION_X, 600))
-        self.lever(2.1)
+        self.lever(0.1)
         self.assertEqual(self.s.boutons(), [])
 
-    def test_clic_physique(self):
+    def test_appui_physique_pendant_le_contact_sans_effet(self):
+        self.poser(0, 500, 500)
+        self.trame(0.1, (e.EV_KEY, e.BTN_LEFT, 1))
+        self.trame(0.2, (e.EV_KEY, e.BTN_LEFT, 0))
+        self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1)])
+
+    def test_clic_physique_sans_tap(self):
+        self.t.tap = False
         self.poser(0, 500, 500)
         self.trame(0.05, (e.EV_KEY, e.BTN_LEFT, 1))
         self.trame(0.08, (e.EV_KEY, e.BTN_LEFT, 0))

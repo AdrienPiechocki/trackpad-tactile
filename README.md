@@ -53,10 +53,13 @@ zone est enregistrée à part (dans le dossier de `root`).
 
 | Geste | Effet |
 |---|---|
-| Poser / glisser un doigt | Place / déplace le curseur |
-| Tap à 1, 2, 3 doigts | Clic gauche, droit, milieu |
-| Tap, puis reposer aussitôt le doigt et glisser | Clic gauche maintenu jusqu'au lever du doigt |
-| Appui physique à 1, 2, 3 doigts | Idem, maintenu (permet le glisser-déposer) |
+| Poser un doigt | Place le curseur et clique aussitôt |
+| Glisser un doigt | Déplace le curseur, clic gauche maintenu jusqu'au lever |
+| Tap à 2, 3 doigts | Clic droit, milieu |
+| Appui physique à 2, 3 doigts | Idem, maintenu |
+
+Si les doigts d'un tap à plusieurs ne se posent pas exactement ensemble, le
+premier fait d'abord un clic gauche.
 
 Le défilement à deux doigts n'est pas géré.
 
@@ -64,7 +67,8 @@ Le défilement à deux doigts n'est pas géré.
 
 - `--marge 5` : les 5 % extérieurs du pavé correspondent déjà au bord de l'écran
   (défaut : 3), pour atteindre les coins plus facilement.
-- `--sans-tap` : seul l'appui physique clique.
+- `--sans-tap` : toucher et glisser déplacent seulement le curseur ; seul
+  l'appui physique clique (à 1, 2 ou 3 doigts).
 - `--device /dev/input/eventN` : choisir le pavé à la main.
 
 ## Tests
