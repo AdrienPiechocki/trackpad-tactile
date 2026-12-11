@@ -33,6 +33,22 @@ Un appui active le mode tactile, le suivant le désactive.
 Pour que le raccourci marche aussi en mode focus, il doit contenir la touche
 Super.
 
+## Limiter à une zone de l'écran
+
+    python3 trackpad_tactile.py --definir-zone
+
+Comme pour une capture d'écran : maintiens le clic de la souris d'un coin à
+l'autre de la zone voulue (Échap pour annuler). Tout le pavé correspond alors à
+ce rectangle. Il faut `slurp` et `wayland-info` (paquet `wayland-utils`).
+
+La zone est enregistrée dans `~/.config/trackpad-tactile/zone.json` et reprise
+aux lancements suivants, raccourci compris. Pour revenir à tout l'écran :
+
+    python3 trackpad_tactile.py --plein-ecran
+
+Les deux commandes remplacent le mode tactile s'il tourne déjà. Avec `sudo`, la
+zone est enregistrée à part (dans le dossier de `root`).
+
 ## Gestes
 
 | Geste | Effet |

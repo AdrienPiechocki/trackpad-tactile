@@ -7,7 +7,9 @@ renvoyées par un pointeur virtuel absolu créé via uinput.
 
 import argparse
 import fcntl
+import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -24,11 +26,25 @@ RETRAIT_BORD = 0.002
 TAP_DUREE_MAX = 0.2  # secondes
 TAP_DEPLACEMENT_MAX = 0.03  # fraction de la surface
 BOUTONS = {1: e.BTN_LEFT, 2: e.BTN_RIGHT, 3: e.BTN_MIDDLE}
+# Zones : (gauche, haut, droite, bas), en fractions de l'écran.
+PLEIN_ECRAN = (0.0, 0.0, 1.0, 1.0)
+ZONE_COTE_MIN = 0.05
+
+
+def journaliser(message):
+    """Garde une trace : un raccourci n'a pas de terminal où lire les messages."""
+    dossier = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    try:
+        with open(os.path.join(dossier, "trackpad-tactile.log"), "a") as fichier:
+            fichier.write(f"{time.strftime('%H:%M:%S')} [{os.getpid()}] {message}\n")
+    except OSError:
+        pass  # le journal ne doit pas empêcher le mode tactile de marcher
 
 
 def notifier(message):
     """Affiche le message, y compris quand le script est lancé par un raccourci."""
     print(message, flush=True)
+    journaliser(message)
     try:
         subprocess.Popen(["notify-send", "-t", "2000", "Pavé tactile", message])
     except OSError:
@@ -54,6 +70,88 @@ def prendre_verrou(chemin):
     fichier.write(str(os.getpid()))
     fichier.flush()
     return fichier, None
+
+
+def remplacer_instance(chemin, pid, delai=2):
+    """Arrête l'instance active et renvoie le verrou qu'elle libère."""
+    os.kill(pid, signal.SIGTERM)
+    limite = time.monotonic() + delai
+    while time.monotonic() < limite:
+        time.sleep(0.05)
+        verrou, _ = prendre_verrou(chemin)
+        if verrou is not None:
+            return verrou
+    sys.exit(f"Le processus {pid} ne s'arrête pas.")
+
+
+def chemin_zone():
+    dossier = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(dossier, "trackpad-tactile", "zone.json")
+
+
+def lire_zone(chemin):
+    """Zone enregistrée, ou tout l'écran s'il n'y en a pas (ou si elle est illisible)."""
+    try:
+        with open(chemin) as fichier:
+            gauche, haut, droite, bas = map(float, json.load(fichier))
+    except (OSError, ValueError, TypeError):
+        return PLEIN_ECRAN
+    if not (0 <= gauche < droite <= 1 and 0 <= haut < bas <= 1):
+        return PLEIN_ECRAN
+    return gauche, haut, droite, bas
+
+
+def enregistrer_zone(chemin, zone):
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "w") as fichier:
+        json.dump(zone, fichier)
+
+
+def zone_depuis_selection(selection, infos_wayland):
+    """Convertit le « x y largeur hauteur » de slurp en fractions de son écran."""
+    x, y, largeur, hauteur = map(int, selection.split())
+    ecrans = re.findall(
+        r"logical_x: (-?\d+), logical_y: (-?\d+)\s+logical_width: (\d+), logical_height: (\d+)",
+        infos_wayland,
+    )
+    cx, cy = x + largeur / 2, y + hauteur / 2
+    for ecran in ecrans:
+        ex, ey, el, eh = map(int, ecran)
+        if ex <= cx < ex + el and ey <= cy < ey + eh:
+            return (
+                max((x - ex) / el, 0.0),
+                max((y - ey) / eh, 0.0),
+                min((x + largeur - ex) / el, 1.0),
+                min((y + hauteur - ey) / eh, 1.0),
+            )
+    raise ValueError("écran de la sélection introuvable")
+
+
+def definir_zone(chemin):
+    """Fait tracer la zone à la souris et l'enregistre. En cas d'échec, rien ne change."""
+    notifier("Trace la zone à la souris (Échap pour annuler)")
+    try:
+        # slurp lirait des rectangles prédéfinis sur une entrée qui n'est pas un terminal.
+        selection = subprocess.run(
+            ["slurp", "-f", "%x %y %w %h"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        if selection.returncode != 0:
+            notifier(f"Zone inchangée : {selection.stderr.strip() or 'sélection annulée'}")
+            return
+        infos = subprocess.run(["wayland-info"], capture_output=True, text=True, check=True)
+        zone = zone_depuis_selection(selection.stdout, infos.stdout)
+    except (OSError, subprocess.CalledProcessError, ValueError) as erreur:
+        notifier(f"Zone inchangée : {erreur}")
+        return
+    gauche, haut, droite, bas = zone
+    if min(droite - gauche, bas - haut) < ZONE_COTE_MIN:
+        notifier("Zone inchangée : sélection trop petite")
+        return
+    enregistrer_zone(chemin, zone)
+    notifier("Zone enregistrée")
 
 
 def est_un_pave(dev):
@@ -94,12 +192,13 @@ def creer_pointeur():
 class Traducteur:
     """Convertit les événements multitouch du pavé en pointeur absolu."""
 
-    def __init__(self, sortie, info_x, info_y, marge=0.03, tap=True):
+    def __init__(self, sortie, info_x, info_y, marge=0.03, tap=True, zone=PLEIN_ECRAN):
         self.sortie = sortie
         self.info_x = info_x
         self.info_y = info_y
         self.marge = marge
         self.tap = tap
+        self.zone = zone
         self.slot = 0
         self.doigts = set()  # slots actuellement touchés
         # Le noyau ne renvoie pas une coordonnée identique à la précédente
@@ -120,7 +219,12 @@ class Traducteur:
         """Position brute -> 0..1, les bords (marge) étant ramenés aux extrémités."""
         t = (valeur - info.min) / (info.max - info.min)
         t = (t - self.marge) / (1 - 2 * self.marge)
-        return min(max(t, RETRAIT_BORD), 1 - RETRAIT_BORD)
+        return min(max(t, 0), 1)
+
+    def _vers_ecran(self, t, debut, fin):
+        """Position 0..1 sur le pavé -> position à l'écran, dans la zone."""
+        v = debut + t * (fin - debut)
+        return min(max(v, RETRAIT_BORD), 1 - RETRAIT_BORD)
 
     def _deplacer(self, x, y, forcer):
         sx, sy = round(x * SORTIE_MAX), round(y * SORTIE_MAX)
@@ -184,7 +288,12 @@ class Traducteur:
                     self.origine = (x, y)
                 elif max(abs(x - self.origine[0]), abs(y - self.origine[1])) > TAP_DEPLACEMENT_MAX:
                     self.tap_possible = False
-                self._deplacer(x, y, self.nouveau_contact)
+                gauche, haut, droite, bas = self.zone
+                self._deplacer(
+                    self._vers_ecran(x, gauche, droite),
+                    self._vers_ecran(y, haut, bas),
+                    self.nouveau_contact,
+                )
                 self.nouveau_contact = False
 
         if not self.doigts and self.debut is not None:
@@ -205,10 +314,21 @@ def main():
         help="bordure du pavé, en %%, qui correspond déjà au bord de l'écran (défaut : 3)",
     )
     parser.add_argument("--sans-tap", action="store_true", help="désactive le tap pour cliquer")
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
         "--basculer",
         action="store_true",
         help="arrête le mode tactile s'il tourne, le démarre sinon (pour un raccourci)",
+    )
+    action.add_argument(
+        "--definir-zone",
+        action="store_true",
+        help="choisit la zone de l'écran couverte par le pavé, puis démarre",
+    )
+    action.add_argument(
+        "--plein-ecran",
+        action="store_true",
+        help="oublie la zone : le pavé couvre de nouveau tout l'écran, puis démarre",
     )
     args = parser.parse_args()
     if not 0 <= args.marge < 40:
@@ -218,11 +338,22 @@ def main():
     # Le verrou tombe tout seul à la fin du processus, même en cas de plantage.
     verrou, pid_actif = prendre_verrou(chemin_verrou())
     if verrou is None:
-        if not args.basculer:
+        if args.basculer:
+            os.kill(pid_actif, signal.SIGTERM)
+            notifier("Mode tactile désactivé")
+            return
+        if not (args.definir_zone or args.plein_ecran):
             sys.exit(f"Le mode tactile tourne déjà (processus {pid_actif}).")
-        os.kill(pid_actif, signal.SIGTERM)
-        notifier("Mode tactile désactivé")
-        return
+        verrou = remplacer_instance(chemin_verrou(), pid_actif)
+
+    if args.plein_ecran:
+        try:
+            os.remove(chemin_zone())
+        except FileNotFoundError:
+            pass
+    elif args.definir_zone:
+        # Avant de capturer le pavé, qui peut ainsi servir à tracer lui aussi.
+        definir_zone(chemin_zone())
 
     try:
         pave = trouver_pave(args.device)
@@ -236,6 +367,7 @@ def main():
         pave.absinfo(e.ABS_MT_POSITION_Y),
         marge=args.marge / 100,
         tap=not args.sans_tap,
+        zone=lire_zone(chemin_zone()),
     )
 
     try:

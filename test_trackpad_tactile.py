@@ -4,7 +4,16 @@ import unittest
 
 from evdev import AbsInfo, InputEvent, ecodes as e
 
-from trackpad_tactile import RETRAIT_BORD, SORTIE_MAX, Traducteur, prendre_verrou
+from trackpad_tactile import (
+    PLEIN_ECRAN,
+    RETRAIT_BORD,
+    SORTIE_MAX,
+    Traducteur,
+    enregistrer_zone,
+    lire_zone,
+    prendre_verrou,
+    zone_depuis_selection,
+)
 
 MINI = round(RETRAIT_BORD * SORTIE_MAX)
 MAXI = round((1 - RETRAIT_BORD) * SORTIE_MAX)
@@ -106,6 +115,59 @@ class TestTraducteur(unittest.TestCase):
         self.lever(0.5, slot=0)
         self.trame(0.6, (e.EV_ABS, e.ABS_MT_SLOT, 1), (e.EV_ABS, e.ABS_MT_POSITION_X, 100))
         self.assertEqual(self.s.dernier(e.ABS_X), x)
+
+
+class TestZone(unittest.TestCase):
+    def setUp(self):
+        self.s = Sortie()
+        info = AbsInfo(0, 0, 1000, 0, 0, 0)
+        self.t = Traducteur(self.s, info, info, marge=0)
+
+    def test_pave_entier_dans_la_zone(self):
+        self.t.zone = (0.25, 0.5, 0.75, 1.0)
+        for code, val in (
+            (e.ABS_MT_TRACKING_ID, 1),
+            (e.ABS_MT_POSITION_X, 0),
+            (e.ABS_MT_POSITION_Y, 0),
+        ):
+            self.t.traiter(InputEvent(0, 0, e.EV_ABS, code, val), 0)
+        self.t.traiter(InputEvent(0, 0, e.EV_SYN, e.SYN_REPORT, 0), 0)
+        self.assertEqual(self.s.dernier(e.ABS_X), round(0.25 * SORTIE_MAX))
+        self.assertEqual(self.s.dernier(e.ABS_Y), round(0.5 * SORTIE_MAX))
+
+    # Extrait de wayland-info : deux écrans côte à côte, loin de l'origine.
+    INFOS = """
+        name: 'A'
+        logical_x: 101920, logical_y: 0
+        logical_width: 1920, logical_height: 1080
+        name: 'B'
+        logical_x: 103840, logical_y: 0
+        logical_width: 1000, logical_height: 500
+    """
+
+    def test_selection_relative_a_son_ecran(self):
+        self.assertEqual(
+            zone_depuis_selection("102400 270 960 540\n", self.INFOS),
+            (0.25, 0.25, 0.75, 0.75),
+        )
+        self.assertEqual(
+            zone_depuis_selection("103840 0 500 500", self.INFOS),
+            (0.0, 0.0, 0.5, 1.0),
+        )
+
+    def test_selection_hors_ecran(self):
+        with self.assertRaises(ValueError):
+            zone_depuis_selection("0 0 10 10", self.INFOS)
+
+    def test_enregistrement(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "sous-dossier", "zone.json")
+            self.assertEqual(lire_zone(chemin), PLEIN_ECRAN)
+            enregistrer_zone(chemin, (0.1, 0.2, 0.3, 0.4))
+            self.assertEqual(lire_zone(chemin), (0.1, 0.2, 0.3, 0.4))
+            with open(chemin, "w") as fichier:
+                fichier.write("n'importe quoi")
+            self.assertEqual(lire_zone(chemin), PLEIN_ECRAN)
 
 
 class TestVerrou(unittest.TestCase):
