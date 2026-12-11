@@ -1,0 +1,2 @@
+# Donne à l'utilisateur de la session active l'accès en lecture au pavé tactile.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
