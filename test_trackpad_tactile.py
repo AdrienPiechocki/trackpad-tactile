@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from evdev import AbsInfo, InputEvent, ecodes as e
 
@@ -85,6 +86,14 @@ class TestTraducteur(unittest.TestCase):
         self.poser(0, 500, 500)
         self.lever(0.1)
         self.assertEqual(self.s.boutons(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)])
+
+    def test_tap_maintient_le_bouton(self):
+        self.poser(0, 500, 500)
+        appuis = []
+        with mock.patch("time.sleep", lambda _: appuis.append(self.s.boutons())):
+            self.lever(0.1)
+        # Pendant l'attente, le bouton est enfoncé et pas encore relâché.
+        self.assertEqual(appuis, [[(e.BTN_LEFT, 1)]])
 
     def test_tap_deux_doigts_clic_droit(self):
         self.poser(0, 500, 500)

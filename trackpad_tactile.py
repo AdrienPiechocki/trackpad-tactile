@@ -25,6 +25,9 @@ SORTIE_MAX = 65535
 RETRAIT_BORD = 0.002
 TAP_DUREE_MAX = 0.2  # secondes
 TAP_DEPLACEMENT_MAX = 0.03  # fraction de la surface
+# Un compositeur qui relève les boutons une fois par image (CyberRealm) ne voit
+# pas un clic relâché aussitôt enfoncé.
+TAP_APPUI = 0.05  # secondes
 BOUTONS = {1: e.BTN_LEFT, 2: e.BTN_RIGHT, 3: e.BTN_MIDDLE}
 # Zones : (gauche, haut, droite, bas), en fractions de l'écran.
 PLEIN_ECRAN = (0.0, 0.0, 1.0, 1.0)
@@ -300,6 +303,7 @@ class Traducteur:
             if self.tap and self.tap_possible and maintenant - self.debut <= TAP_DUREE_MAX:
                 code = BOUTONS[min(self.max_doigts, 3)]
                 self._bouton(code, 1)
+                time.sleep(TAP_APPUI)
                 self._bouton(code, 0)
             self._oublier_geste()
 
